@@ -1055,6 +1055,14 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionInt,  interlocking_depth))
     ((ConfigOptionInt,  interlocking_boundary_avoidance))
 
+    ((ConfigOptionBool,    nonplanar_wave))
+    ((ConfigOptionFloat,   nonplanar_wave_height))
+    ((ConfigOptionInt,     nonplanar_wave_count))
+    ((ConfigOptionFloat,   nonplanar_wave_twist))
+    ((ConfigOptionFloat,   nonplanar_wave_start))
+    ((ConfigOptionFloat,   nonplanar_wave_max_relief))
+    ((ConfigOptionFloat,   nonplanar_wave_max_angle))
+
     // Orca: internal use only
     ((ConfigOptionBool,  calib_flowrate_topinfill_special_order)) // ORCA: special flag for flow rate calibration
 )

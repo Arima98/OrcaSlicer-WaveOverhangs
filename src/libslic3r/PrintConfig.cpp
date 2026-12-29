@@ -5855,6 +5855,72 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionFloat(100));
 
+    def = this->add("nonplanar_wave", coBool);
+    def->label = L("Nonplanar waves");
+    def->category = L("Others");
+    def->tooltip = L("The layers of the object go up and down in waves: flat at the bottom, full waves at the top. The nozzle moves in Z while it prints. The preview shows the real path. If the print does not fit under the head the waves are made lower.");
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("nonplanar_wave_height", coFloat);
+    def->label = L("Wave height");
+    def->category = L("Others");
+    def->tooltip = L("From the lowest to the highest point of a wave.");
+    def->sidetext = L("mm");
+    def->min = 0.2;
+    def->max = 20;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionFloat(2.4));
+
+    def = this->add("nonplanar_wave_count", coInt);
+    def->label = L("Waves per turn");
+    def->category = L("Others");
+    def->tooltip = L("Number of crests around the object.");
+    def->min = 1;
+    def->max = 40;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionInt(4));
+
+    def = this->add("nonplanar_wave_twist", coFloat);
+    def->label = L("Wave twist");
+    def->category = L("Others");
+    def->tooltip = L("How far the crests turn around the object from the bottom to the top.");
+    def->sidetext = u8"°";
+    def->min = -360;
+    def->max = 360;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionFloat(0));
+
+    def = this->add("nonplanar_wave_start", coFloat);
+    def->label = L("Flat base");
+    def->category = L("Others");
+    def->tooltip = L("Height of the flat part at the bottom. The waves grow from here.");
+    def->sidetext = L("mm");
+    def->min = 0;
+    def->max = 100;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionFloat(2));
+
+    def = this->add("nonplanar_wave_max_relief", coFloat);
+    def->label = L("Clearance under the head");
+    def->category = L("Others");
+    def->tooltip = L("Height difference between the nozzle tip and the lowest part around it: fan duct, probe or heater block. Waves are never higher than this. Measure it on your printer.");
+    def->sidetext = L("mm");
+    def->min = 0.2;
+    def->max = 20;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionFloat(2.8));
+
+    def = this->add("nonplanar_wave_max_angle", coFloat);
+    def->label = L("Maximum slope");
+    def->category = L("Others");
+    def->tooltip = L("Steepest slope the head may climb. Waves get lower towards the centre of the object to respect it. Above 20° the flat tip of the nozzle starts to scrape the lines next to it.");
+    def->sidetext = u8"°";
+    def->min = 1;
+    def->max = 45;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionFloat(20));
+
     def = this->add("spiral_mode", coBool);
     def->label = L("Spiral vase");
     def->tooltip = L("Spiralize smooths out the Z moves of the outer contour. "

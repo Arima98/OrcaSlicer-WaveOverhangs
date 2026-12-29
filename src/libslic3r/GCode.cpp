@@ -8,6 +8,7 @@
 #include "Exception.hpp"
 #include "ExtrusionEntity.hpp"
 #include "EdgeGrid.hpp"
+#include "Geometry.hpp"
 #include "Geometry/ConvexHull.hpp"
 #include "GCode/PrintExtents.hpp"
 #include "GCode/Thumbnails.hpp"
@@ -2390,6 +2391,77 @@ static BambuBedType to_bambu_bed_type(BedType type)
     return bambu_bed_type;
 }
 
+// Objects that asked for nonplanar waves and can have them. The user is told about the others, and about waves made lower.
+static std::unique_ptr<NonPlanarWave> make_nonplanar_wave(Print &print)
+{
+    std::vector<NonPlanarWave::Region> regions;
+    const auto warn = [&print](const PrintObject &object, const std::string &text) {
+        print.active_step_add_warning(PrintStateBase::WarningLevel::NON_CRITICAL, object.model_object()->name + ": " + text);
+    };
+    const auto box = [](const PrintInstance &instance) {
+        BoundingBox bbox = instance.print_object->bounding_box();
+        bbox.translate(instance.shift_without_plate_offset());
+        return bbox;
+    };
+    const double nozzle = *std::min_element(print.config().nozzle_diameter.values.begin(), print.config().nozzle_diameter.values.end());
+    for (const PrintObject *object : print.objects()) {
+        const PrintObjectConfig &config = object->config();
+        if (! config.nonplanar_wave.value || object->layers().empty())
+            continue;
+        if (! print.config().use_relative_e_distances.value) {
+            warn(*object, _(L("nonplanar waves need relative extruder addressing, so it is printed flat.")));
+            continue;
+        }
+        const auto &supports = object->support_layers();
+        if (std::any_of(supports.begin(), supports.end(), [](const SupportLayer *layer) { return layer->has_extrusions(); })) {
+            // shortcut: supports would have to follow the bent bottom of the object, bend them too when someone needs it
+            warn(*object, _(L("nonplanar waves do not work with supports or a raft, so it is printed flat.")));
+            continue;
+        }
+        NonPlanarWave::Region region;
+        region.amplitude    = config.nonplanar_wave_height.value / 2.;
+        region.max_gradient = std::tan(Geometry::deg2rad(config.nonplanar_wave_max_angle.value));
+        region.count        = config.nonplanar_wave_count.value;
+        region.twist        = Geometry::deg2rad(config.nonplanar_wave_twist.value);
+        region.start        = std::max(config.nonplanar_wave_start.value, object->layers().front()->print_z);
+        region.top          = object->layers().back()->print_z;
+        region.tip_radius   = 1.3 * nozzle;
+        region.layer_height = object->config().layer_height.value;
+        double max_layer_height = region.layer_height;
+        for (const Layer *layer : object->layers())
+            if (layer->print_z > region.start) {
+                region.layer_height = std::min(region.layer_height, layer->height);
+                max_layer_height    = std::max(max_layer_height, layer->height);
+            }
+        const double wanted = region.amplitude;
+        if (! region.limit(config.nonplanar_wave_max_relief.value, max_layer_height, nozzle, print.config().printable_height.value)) {
+            warn(*object, _(L("it is too low, or its layers are too thick, for nonplanar waves, so it is printed flat.")));
+            continue;
+        }
+        if (region.amplitude < wanted - 0.01)
+            warn(*object, Slic3r::format(_(L("nonplanar waves lowered to %1% mm so that the head does not hit the print and no layer gets too thick.")),
+                                         float_to_string_decimal_point(2. * region.amplitude, 1)));
+        for (const PrintInstance &instance : object->instances()) {
+            const BoundingBox bbox = box(instance);
+            // shortcut: boxes, not outlines, two objects that reach into each other's box are printed flat
+            bool alone = true;
+            for (const PrintObject *other : print.objects())
+                for (const PrintInstance &other_instance : other->instances())
+                    alone = alone && (&other_instance == &instance || ! bbox.overlap(box(other_instance)));
+            if (! alone) {
+                warn(*object, _(L("it is too close to another object for nonplanar waves, so it is printed flat.")));
+                continue;
+            }
+            region.x0 = unscaled(bbox.min.x());
+            region.y0 = unscaled(bbox.min.y());
+            region.x1 = unscaled(bbox.max.x());
+            region.y1 = unscaled(bbox.max.y());
+            regions.emplace_back(region);
+        }
+    }
+    return regions.empty() ? nullptr : std::make_unique<NonPlanarWave>(std::move(regions));
+}
+
 void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGeneratorCallback thumbnail_cb)
 {
     PROFILE_FUNC();
@@ -2752,6 +2824,7 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
     unsigned int initial_non_support_extruder_id = (unsigned int) -1;
     unsigned int final_extruder_id   = (unsigned int)-1;
     bool         has_wipe_tower      = false;
+    std::unique_ptr<NonPlanarWave> nonplanar_wave;
     print.m_statistics_by_extruder_count.clear();
     std::vector<int>                                    first_filaments;
     std::vector<int>                                    first_non_support_filaments;
@@ -3292,6 +3365,9 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
             file.write("M981 S1 P20000 ;open spaghetti detector\n");
         }
 
+        nonplanar_wave = make_nonplanar_wave(print);
+        file.set_nonplanar_wave(nonplanar_wave.get());
+
         // Do all objects for each layer.
         if (print.config().print_sequence == PrintSequence::ByObject && !has_wipe_tower) {
             size_t finished_objects = 0;
@@ -3464,6 +3540,11 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
     //BBS: the last retraction
     // Write end commands to file.
     file.write(this->retract(false, true));
+    if (nonplanar_wave) {
+        file.set_nonplanar_wave(nullptr);
+        file.write(nonplanar_wave->finish());
+        m_max_layer_z = std::max(m_max_layer_z, float(nonplanar_wave->top()));
+    }
 
     // if needed, write the gcode_label_objects_end
     {
@@ -6202,6 +6283,11 @@ void GCode::GCodeOutputStream::close()
 void GCode::GCodeOutputStream::write(const char *what)
 {
     if (what != nullptr) {
+        std::string bent;
+        if (m_nonplanar_wave != nullptr) {
+            bent = m_nonplanar_wave->process(what);
+            what = bent.c_str();
+        }
         const char* gcode = what;
         // writes string to file
         fwrite(gcode, 1, ::strlen(gcode), this->f);

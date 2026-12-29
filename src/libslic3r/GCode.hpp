@@ -17,6 +17,7 @@
 #include "GCode/WipeTower.hpp"
 #include "GCode/SeamPlacer.hpp"
 #include "GCode/GCodeProcessor.hpp"
+#include "GCode/NonPlanarWave.hpp"
 #include "EdgeGrid.hpp"
 #include "GCode/ThumbnailData.hpp"
 #include "libslic3r/ObjectID.hpp"
@@ -324,9 +325,13 @@ private:
         // Formats and write into a file the given data.
         void write_format(const char* format, ...);
 
+        // Everything written from now on is bent into waves. nullptr: back to flat.
+        void set_nonplanar_wave(NonPlanarWave *wave) { m_nonplanar_wave = wave; }
+
     private:
         FILE *f = nullptr;
         GCodeProcessor &m_processor;
+        NonPlanarWave  *m_nonplanar_wave = nullptr;
     };
     void            _do_export(Print &print, GCodeOutputStream &file, ThumbnailsGeneratorCallback thumbnail_cb);
 

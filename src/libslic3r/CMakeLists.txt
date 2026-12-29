@@ -244,6 +244,8 @@ set(lisbslic3r_sources
     #GCodeSender.hpp
     GCode/SmallAreaInfillFlowCompensator.cpp
     GCode/SmallAreaInfillFlowCompensator.hpp
+    GCode/NonPlanarWave.cpp
+    GCode/NonPlanarWave.hpp
     GCode/SpiralVase.cpp
     GCode/SpiralVase.hpp
     GCode/ThumbnailData.cpp

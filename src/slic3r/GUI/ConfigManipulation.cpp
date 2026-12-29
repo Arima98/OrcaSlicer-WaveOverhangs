@@ -642,6 +642,9 @@ void ConfigManipulation::toggle_print_fff_options(DynamicPrintConfig *config, co
 
     toggle_line("symmetric_infill_y_axis", is_zig_zag || is_cross_zag || is_locked_zig);
 
+    for (const char *key : { "nonplanar_wave_height", "nonplanar_wave_count", "nonplanar_wave_twist", "nonplanar_wave_start", "nonplanar_wave_max_relief", "nonplanar_wave_max_angle" })
+        toggle_line(key, config->opt_bool("nonplanar_wave"));
+
     bool has_spiral_vase         = config->opt_bool("spiral_mode");
     toggle_line("spiral_mode_smooth", has_spiral_vase);
     toggle_line("spiral_mode_max_xy_smoothing", has_spiral_vase && config->opt_bool("spiral_mode_smooth"));
