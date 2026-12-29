@@ -55,7 +55,7 @@ jobs:
         run: |
           ./build_linux.sh -isrplL
           ccache -s
-          mkdir -p sale && mv build/*.AppImage sale/OrcaWaveNL.AppImage && chmod +x sale/OrcaWaveNL.AppImage
+          mkdir -p sale && mv build/OrcaSlicerWaveOverhangs_Linux_V*.AppImage sale/OrcaWaveNL.AppImage && chmod +x sale/OrcaWaveNL.AppImage
       - name: Guardar ccache
         if: always()
         uses: actions/cache/save@v5
