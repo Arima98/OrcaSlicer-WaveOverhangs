@@ -1,0 +1,67 @@
+# Orca Wave NL: compila solo Linux (AppImage). ccache guarda lo ya compilado para que la siguiente vuelta sea corta.
+name: Orca Wave NL
+on:
+  push:
+    branches: [olas-no-planar]
+  workflow_dispatch:
+concurrency:
+  group: nl-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 3G
+      CCACHE_SLOPPINESS: time_macros
+    steps:
+      - uses: actions/checkout@v6
+      - uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: "~4.3.0"
+      - uses: ./.github/actions/apt-install-deps
+      - run: sudo apt-get install -y ccache
+      - name: Librerias guardadas
+        id: deps
+        uses: actions/cache/restore@v5
+        with:
+          path: deps/build/OrcaSlicer_dep
+          key: linux-clang-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}
+      - name: Compilar librerias
+        if: steps.deps.outputs.cache-hit != 'true'
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ''
+          CMAKE_CXX_COMPILER_LAUNCHER: ''
+        run: ./build_linux.sh -drlL
+      - name: Guardar librerias
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: deps/build/OrcaSlicer_dep
+          key: linux-clang-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}
+      - name: Traer ccache
+        uses: actions/cache/restore@v5
+        with:
+          path: .ccache
+          key: nl-ccache-${{ github.run_id }}
+          restore-keys: nl-ccache-
+      - name: Compilar Orca Wave NL
+        run: |
+          ./build_linux.sh -isrplL
+          ccache -s
+          mkdir -p sale && mv build/*.AppImage sale/OrcaWaveNL.AppImage && chmod +x sale/OrcaWaveNL.AppImage
+      - name: Guardar ccache
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: .ccache
+          key: nl-ccache-${{ github.run_id }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OrcaWaveNL
+          path: sale/OrcaWaveNL.AppImage
+          retention-days: 14
