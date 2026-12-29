@@ -31,18 +31,20 @@ jobs:
         with:
           path: deps/build/OrcaSlicer_dep
           key: linux-clang-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}
+          # shortcut: sirve cualquier copia guardada, si cambia deps/ hay que borrar la vieja en Actions > Caches
+          restore-keys: linux-clang-cache-orcaslicer_deps-build-
       - name: Compilar librerias
-        if: steps.deps.outputs.cache-hit != 'true'
+        if: steps.deps.outputs.cache-matched-key == ''
         env:
           CMAKE_C_COMPILER_LAUNCHER: ''
           CMAKE_CXX_COMPILER_LAUNCHER: ''
         run: ./build_linux.sh -drlL
       - name: Guardar librerias
-        if: steps.deps.outputs.cache-hit != 'true'
+        if: steps.deps.outputs.cache-matched-key == ''
         uses: actions/cache/save@v5
         with:
           path: deps/build/OrcaSlicer_dep
-          key: linux-clang-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}
+          key: ${{ steps.deps.outputs.cache-primary-key }} # compilar deja archivos en deps/ y cambiaria la firma
       - name: Traer ccache
         uses: actions/cache/restore@v5
         with:
