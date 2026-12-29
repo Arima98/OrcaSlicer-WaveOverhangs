@@ -2412,6 +2412,11 @@ static std::unique_ptr<NonPlanarWave> make_nonplanar_wave(Print &print)
             warn(*object, _(L("nonplanar waves need relative extruder addressing, so it is printed flat.")));
             continue;
         }
+        // shortcut: the prime tower, the draft shield and the finished neighbours are not checked against the head, do it when someone needs them together
+        if (print.has_wipe_tower() || print.has_infinite_skirt() || (print.config().print_sequence.value == PrintSequence::ByObject && print.num_object_instances() > 1)) {
+            warn(*object, _(L("nonplanar waves do not work with a prime tower, a draft shield or when printing by object, so it is printed flat.")));
+            continue;
+        }
         const auto &supports = object->support_layers();
         if (std::any_of(supports.begin(), supports.end(), [](const SupportLayer *layer) { return layer->has_extrusions(); })) {
             // shortcut: supports would have to follow the bent bottom of the object, bend them too when someone needs it
@@ -2443,13 +2448,22 @@ static std::unique_ptr<NonPlanarWave> make_nonplanar_wave(Print &print)
                                          float_to_string_decimal_point(2. * region.amplitude, 1)));
         for (const PrintInstance &instance : object->instances()) {
             const BoundingBox bbox = box(instance);
+            // While one object is at the bottom of its wave the other can be at the top of its own: keep that step out of the head.
             // shortcut: boxes, not outlines, two objects that reach into each other's box are printed flat
-            bool alone = true;
-            for (const PrintObject *other : print.objects())
+            double gap = 0.;
+            for (const PrintObject *other : print.objects()) {
+                const PrintObjectConfig &other_config = other->config();
+                const double step = region.amplitude + (other_config.nonplanar_wave.value ?
+                    std::min(other_config.nonplanar_wave_height.value, other_config.nonplanar_wave_max_relief.value) / 2. : 0.);
+                BoundingBox needed = bbox;
+                needed.offset(scaled<double>(region.tip_radius + step / region.max_gradient));
                 for (const PrintInstance &other_instance : other->instances())
-                    alone = alone && (&other_instance == &instance || ! bbox.overlap(box(other_instance)));
-            if (! alone) {
-                warn(*object, _(L("it is too close to another object for nonplanar waves, so it is printed flat.")));
+                    if (&other_instance != &instance && needed.overlap(box(other_instance)))
+                        gap = std::max(gap, region.tip_radius + step / region.max_gradient);
+            }
+            if (gap > 0.) {
+                warn(*object, Slic3r::format(_(L("nonplanar waves need %1% mm to the next object so that the head does not hit it, so it is printed flat.")),
+                                             float_to_string_decimal_point(std::ceil(gap), 0)));
                 continue;
             }
             region.x0 = unscaled(bbox.min.x());
