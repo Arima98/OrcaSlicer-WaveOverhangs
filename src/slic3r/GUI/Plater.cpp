@@ -15804,7 +15804,9 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn, bool us
     // if physical_printer is selected, send gcode for this printer
     // DynamicPrintConfig* physical_printer_config = wxGetApp().preset_bundle->physical_printers.get_selected_printer_config();
     DynamicPrintConfig* physical_printer_config = &Slic3r::GUI::wxGetApp().preset_bundle->printers.get_edited_preset().config;
-    if (! physical_printer_config || p->model.objects.empty())
+    // A sliced .gcode.3mf without models has nothing to slice: its G-code is uploaded as it is.
+    const bool ready_gcode = !use_3mf && p->model.objects.empty() && using_exported_file();
+    if (! physical_printer_config || (p->model.objects.empty() && !ready_gcode))
         return;
 
     PrintHostJob upload_job(physical_printer_config);
@@ -15815,7 +15817,14 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn, bool us
 
     // Obtain default output path
     fs::path default_output_file;
-    try {
+    if (ready_gcode) {
+        std::string name = into_u8(get_project_name());
+        if (boost::algorithm::iends_with(name, ".gcode"))
+            name.resize(name.size() - 6);
+        if (m_valid_plates_count > 1)
+            name += "_plate_" + std::to_string(get_partplate_list().get_curr_plate_index() + 1);
+        default_output_file = fs::path(name + ".gcode");
+    } else try {
         // Update the background processing, so that the placeholder parser will get the correct values for the ouput file template.
         // Also if there is something wrong with the current configuration, a pop-up dialog will be shown and the export will not be performed.
         unsigned int state = this->p->update_restart_background_process(false, false);
@@ -15904,6 +15913,19 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn, bool us
         }
 
         upload_job.upload_data.source_path = p->m_print_job_data._3mf_path;
+    }
+
+    if (ready_gcode) {
+        // The upload queue deletes its source when it is done, so it gets a copy.
+        const fs::path source_path = fs::temp_directory_path() / fs::unique_path("." SLIC3R_APP_KEY ".upload.%%%%-%%%%-%%%%-%%%%");
+        std::string    error_message;
+        if (Slic3r::copy_file(get_partplate_list().get_curr_plate()->get_tmp_gcode_path(), source_path.string(), error_message) != SUCCESS) {
+            show_error(this, _L("Copying of the temporary G-code to the output G-code failed"), false);
+            return;
+        }
+        upload_job.upload_data.source_path = source_path;
+        wxGetApp().printhost_job_queue().enqueue(std::move(upload_job));
+        return;
     }
 
     p->export_gcode(fs::path(), false, std::move(upload_job));
